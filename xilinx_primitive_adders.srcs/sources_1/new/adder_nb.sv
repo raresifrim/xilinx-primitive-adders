@@ -1,6 +1,6 @@
 
 module fast_adder#(
-    parameter N = 16
+    parameter N = 128
 )(
     input logic [N-1:0] A,B,
     input logic CI,
@@ -29,30 +29,38 @@ module fast_adder#(
  
 endmodule
 
-//regsitered adder
+//regsitered adder on both input and ouput
 module fastreg_adder#(
-    parameter N=16
+    parameter N=64
 )(
     input clk, ce, reset,
-    input logic [N-1:0] A,B,
-    input logic CI,
-    output logic [N-1:0] S,
-    output logic CO
+    input wire [N-1:0] A,B,
+    input wire CI,
+    output reg [N-1:0] S,
+    output reg CO
 );
-
- logic [N-1:0] Stemp;
- logic COtemp;
+    
+ reg CIreg;
+ reg [N-1:0] Areg, Breg;;
+ wire [N-1:0] Sreg;
+ wire COreg;
  
- fast_adder #(.N(N)) fa_inst (.A(A), .B(B), .CI(CI), .S(Stemp), .CO(COtemp));
+ fast_adder #(.N(N)) fa_inst (.A(Areg), .B(Breg), .CI(CIreg), .S(Sreg), .CO(COreg));
  
  always_ff @(posedge clk) begin
     if(reset) begin
         S <= 0;
         CO <= 0;
+        Areg <= 0;
+        Breg <= 0;
+        CIreg <= 0;
     end
     else if(ce) begin
-        S <= Stemp;
-        CO <= COtemp;
+        Areg <= A;
+        Breg <= B;
+        CIreg <= CI;
+        S <= Sreg;
+        CO <= COreg;
     end
 end
  

@@ -25,7 +25,7 @@ module fast_adder4b(
 
 endmodule
 
-//regsitered adder
+//regsitered adder on the output
 module fastreg_adder4b(
     input clk, ce, reset,
     input logic [3:0] A,B,
