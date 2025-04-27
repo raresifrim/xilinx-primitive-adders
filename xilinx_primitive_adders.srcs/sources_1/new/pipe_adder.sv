@@ -4,7 +4,11 @@
 //and splits the addition into M stages as M = N/8
 //where each stage contains an 8-bit adders
 module pipe_adder#(
-    parameter N = 128
+    parameter N = 128,
+    //YES => only compress A and B into same pipe regs
+    //ALL => compress A and B into same pipe regs and input regs
+    //NO  => let vivado place A and B as it sees fit
+    parameter string COMPRESSED_PIPE = "ALL"
 )(
     input logic clk, ce,
     input logic [N-1:0] A,B,
@@ -14,10 +18,11 @@ module pipe_adder#(
 );
  
  //only pipeline every 8-bit adder (compatible with both ultrascale + 7-series)
- //we limit up to 16 stages because of the delay line => max 16*8=128-bit adder  
+ //we limit up to 17 stages because of the delay line => max 17*8=136-bit adder  
  initial begin
     assert(N % 8 == 0);
-    assert(N / 8 <= 16);
+    assert(N / 8 <= 17);
+    assert(COMPRESSED_PIPE == "YES" || COMPRESSED_PIPE == "ALL" || COMPRESSED_PIPE == "NO");
  end
  
  //register for initial inputs 
@@ -34,43 +39,72 @@ module pipe_adder#(
  wire [7:0] B_pipe [0:stages-1];
  wire [7:0] S_pipe [0:stages-1];
  
- //register initial inputs
- delay_line #(.WIDTH(N),
-              .LENGTH(1) 
-             ) A0_pipe(
-                clk, ce,
-                A, A_reg);
-                      
- delay_line #(.WIDTH(N),
-              .LENGTH(1) 
-             ) B0_pipe(
-                clk, ce,
-                B, B_reg);
-                    
- delay_line #(.WIDTH(1),
-              .LENGTH(1) 
-             ) C0_pipe(
-               clk, ce,
-               CI, CI_reg);
- 
  genvar i;
  generate
+    //register initial inputs
+    if(COMPRESSED_PIPE == "ALL") begin
+        delay_line_compressed #(
+                    .WIDTH(N),
+                    .LENGTH(1) 
+                    ) AB0_pipe(
+                    .clk(clk), .ce(ce),
+                    .DATA_IN1(A), .DATA_OUT1(A_reg),
+                    .DATA_IN2(B), .DATA_OUT2(B_reg));
+        
+        delay_line #(.WIDTH(1),
+                    .LENGTH(1) 
+                    ) C0_pipe(
+                    clk, ce,
+                    CI, CI_reg);
+    end
+    else begin
+        delay_line #(.WIDTH(N),
+                    .LENGTH(1) 
+                    ) A0_pipe(
+                    clk, ce,
+                    A, A_reg);
+                      
+        delay_line #(.WIDTH(N),
+                    .LENGTH(1) 
+                    ) B0_pipe(
+                    clk, ce,
+                    B, B_reg);
                     
+        delay_line #(.WIDTH(1),
+                    .LENGTH(1) 
+                    ) C0_pipe(
+                    clk, ce,
+                    CI, CI_reg);
+    end
+    
     for(i=0;i<stages;i=i+1) begin
-       delay_line #(.WIDTH(8),
+        if(COMPRESSED_PIPE == "YES" || COMPRESSED_PIPE == "ALL") begin
+            delay_line_compressed #(.WIDTH(8),
+                                    .LENGTH(i))
+                                  AB_pipe(
+                                    clk, ce,
+                                    A_reg[8*i+7:8*i],
+                                    A_pipe[i],
+                                    B_reg[8*i+7:8*i],
+                                    B_pipe[i]  
+                                  );
+        end 
+        else begin
+            delay_line #(.WIDTH(8),
                      .LENGTH(i) 
                     ) A_pipe(
                       clk, ce,
                       A_reg[8*i+7:8*i],
                       A_pipe[i]);
                       
-        delay_line #(.WIDTH(8),
+            delay_line #(.WIDTH(8),
                      .LENGTH(i) 
                     ) B_pipe(
                       clk, ce,
                       B_reg[8*i+7:8*i],
                       B_pipe[i]);
 
+        end
     end
     
     
@@ -115,7 +149,11 @@ endmodule
 //  -> 32-bit adders per stage 
 module pipe_dyn_adder#(
     parameter N = 128,
-    parameter PIPE = 32
+    parameter PIPE = 32,
+    //YES => only compress A and B into same pipe regs
+    //ALL => compress A and B into same pipe regs and input regs
+    //NO  => let vivado place A and B as it sees fit
+    parameter string COMPRESSED_PIPE = "NO"
 )(
     input logic clk, ce,
     input logic [N-1:0] A,B,
@@ -124,12 +162,14 @@ module pipe_dyn_adder#(
     output logic CO
 );
  
- //only pipeline if N  and PIPE are compatible
- //should only use powers of two
- //we limit up to 16 stages because of the delay line  
+ //only pipeline if N and PIPE are compatible
+ //should only use pipe width multiple of 4 
+ //we limit up to 17 stages because of the delay line  
  initial begin
     assert(N % PIPE == 0);
-    assert(N / PIPE <= 16);
+    assert(N / PIPE <= 17);
+    assert(PIPE % 4 == 0);
+    assert(COMPRESSED_PIPE == "YES" || COMPRESSED_PIPE == "ALL" || COMPRESSED_PIPE == "NO");
  end
  
  //register for initial inputs 
@@ -147,42 +187,72 @@ module pipe_dyn_adder#(
  wire [MAX_BOUND:0] B_pipe [0:stages-1];
  wire [MAX_BOUND:0] S_pipe [0:stages-1];
  
- //register initial inputs
- delay_line #(.WIDTH(N),
-              .LENGTH(1) 
-             ) A0_pipe(
-                clk, ce,
-                A, A_reg);
-                      
- delay_line #(.WIDTH(N),
-              .LENGTH(1) 
-             ) B0_pipe(
-                clk, ce,
-                B, B_reg);
-                    
- delay_line #(.WIDTH(1),
-              .LENGTH(1) 
-             ) C0_pipe(
-               clk, ce,
-               CI, CI_reg);
  
  genvar i;
  generate
+    //register initial inputs
+    if(COMPRESSED_PIPE == "ALL") begin
+        delay_line_compressed #(
+                    .WIDTH(N),
+                    .LENGTH(1) 
+                    ) AB0_pipe(
+                    .clk(clk), .ce(ce),
+                    .DATA_IN1(A), .DATA_OUT1(A_reg),
+                    .DATA_IN2(B), .DATA_OUT2(B_reg));
+        
+        delay_line #(.WIDTH(1),
+                    .LENGTH(1) 
+                    ) C0_pipe(
+                    clk, ce,
+                    CI, CI_reg);
+    end
+    else begin
+        delay_line #(.WIDTH(N),
+                    .LENGTH(1) 
+                    ) A0_pipe(
+                    clk, ce,
+                    A, A_reg);
+                      
+        delay_line #(.WIDTH(N),
+                    .LENGTH(1) 
+                    ) B0_pipe(
+                    clk, ce,
+                    B, B_reg);
                     
+        delay_line #(.WIDTH(1),
+                    .LENGTH(1) 
+                    ) C0_pipe(
+                    clk, ce,
+                    CI, CI_reg);
+    end
+      
     for(i=0;i<stages;i=i+1) begin
-       delay_line #(.WIDTH(PIPE),
+        if(COMPRESSED_PIPE == "YES" || COMPRESSED_PIPE == "ALL") begin
+            delay_line_compressed #(.WIDTH(PIPE),
+                                    .LENGTH(i))
+                                  AB_pipe(
+                                    clk, ce,
+                                    A_reg[PIPE*i+MAX_BOUND:PIPE*i],
+                                    A_pipe[i],
+                                    B_reg[PIPE*i+MAX_BOUND:PIPE*i],
+                                    B_pipe[i]  
+                                  );
+        end 
+        else begin
+            delay_line #(.WIDTH(PIPE),
                      .LENGTH(i) 
                     ) A_pipe(
                       clk, ce,
                       A_reg[PIPE*i+MAX_BOUND:PIPE*i],
                       A_pipe[i]);
                       
-        delay_line #(.WIDTH(PIPE),
+            delay_line #(.WIDTH(PIPE),
                      .LENGTH(i) 
                     ) B_pipe(
                       clk, ce,
                       B_reg[PIPE*i+MAX_BOUND:PIPE*i],
                       B_pipe[i]);
+        end
 
     end
     
